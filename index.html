@@ -1,0 +1,651 @@
+<!DOCTYPE html>
+<html>
+<head>
+<title>Simple Destruction</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<style>
+  body {
+    background-color: #222;
+    color: white;
+    font-family: sans-serif;
+    text-align: center;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    margin: 0;
+  }
+  #map-selection, #map-editor-container, #game-container, #saved-maps-container {
+    display: none;
+    flex-direction: column;
+    align-items: center;
+  }
+  #map-selection.visible, #map-editor-container.visible, #game-container.visible, #saved-maps-container.visible {
+    display: flex;
+  }
+  .map-button, #create-map-btn, #saved-maps-btn {
+    background-color: #444;
+    color: white;
+    border: 2px solid #555;
+    padding: 15px 30px;
+    margin: 10px;
+    font-size: 20px;
+    cursor: pointer;
+    border-radius: 8px;
+    transition: background-color 0.2s;
+  }
+  .map-button:hover, #create-map-btn:hover, #saved-maps-btn:hover {
+    background-color: #666;
+  }
+  #game-board, #editor-board {
+    display: grid;
+    border: 2px solid #555;
+    margin-top: 20px;
+    position: relative; /* Needed for absolute positioning of blocks */
+  }
+  .block {
+    width: 20px;
+    height: 20px;
+    border: 1px solid #333;
+    box-sizing: border-box;
+    transition: background-color 0.2s ease-out;
+  }
+  /* New animation for blocks splitting and falling */
+  .destroying {
+    position: absolute;
+    width: 20px;
+    height: 20px;
+    border: 1px solid #333;
+    box-sizing: border-box;
+    transition: transform 1s ease-in, opacity 1s ease-in;
+    z-index: 10;
+  }
+  .destroying::before, .destroying::after {
+    content: '';
+    position: absolute;
+    width: 100%;
+    height: 100%;
+    background-color: inherit;
+    transition: transform 1s ease-in;
+  }
+  .destroying::before {
+    clip-path: polygon(0 0, 100% 0, 0 100%);
+    transform: translate(-10px, -10px) rotate(-45deg);
+  }
+  .destroying::after {
+    clip-path: polygon(100% 0, 100% 100%, 0 100%);
+    transform: translate(10px, 10px) rotate(45deg);
+  }
+  .block.active {
+    border: 2px solid #fff;
+  }
+  #tools {
+    margin-top: 20px;
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .tool-button, .editor-tool-button {
+    background-color: #e74c3c;
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    font-size: 16px;
+    cursor: pointer;
+    border-radius: 5px;
+  }
+  .tool-button.active, .editor-tool-button.active {
+    border: 2px solid #fff;
+  }
+  #editor-controls {
+    margin-top: 20px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    align-items: center;
+    justify-content: center;
+  }
+  #controls, #saved-maps-controls {
+    margin-top: 20px;
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+  .control-btn {
+    background-color: #555;
+    color: white;
+    border: none;
+    padding: 10px 15px;
+    font-size: 14px;
+    cursor: pointer;
+    border-radius: 5px;
+  }
+  #tiktok-btn {
+    position: absolute;
+    bottom: 20px;
+    right: 20px;
+    background-color: #25F4EE;
+    color: #222;
+    border: none;
+    padding: 10px 15px;
+    font-size: 14px;
+    cursor: pointer;
+    border-radius: 5px;
+    font-weight: bold;
+    text-decoration: none;
+  }
+  #color-picker-input {
+    height: 40px;
+    width: 60px;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    background: transparent;
+  }
+  #editor-info {
+    margin-top: 10px;
+    font-size: 14px;
+  }
+  #tutorial-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    background-color: rgba(0, 0, 0, 0.8);
+    display: none;
+    justify-content: center;
+    align-items: center;
+    color: white;
+    flex-direction: column;
+    z-index: 10;
+  }
+  #tutorial-box {
+    background-color: #333;
+    padding: 30px;
+    border-radius: 10px;
+    text-align: left;
+    max-width: 80%;
+  }
+  #tutorial-box h2 {
+    margin-top: 0;
+  }
+  #tutorial-box ul {
+    list-style-type: none;
+    padding: 0;
+  }
+  #tutorial-box li {
+    margin-bottom: 10px;
+  }
+  #close-tutorial-btn {
+    margin-top: 20px;
+    padding: 10px 20px;
+    font-size: 16px;
+    cursor: pointer;
+    background-color: #555;
+    color: white;
+    border: none;
+    border-radius: 5px;
+    float: right;
+  }
+</style>
+</head>
+<body>
+
+  <h1>Simple Destruction</h1>
+
+  <div id="map-selection" class="visible">
+    <h2>Select a Map</h2>
+    <button class="map-button" onclick="loadMap('house')">Map 1: House</button>
+    <button class="map-button" onclick="loadMap('park')">Map 2: Park</button>
+    <button class="map-button" onclick="loadMap('tower')">Map 3: Tower</button>
+    <button id="create-map-btn" class="map-button">Create Your Own Map</button>
+    <button id="saved-maps-btn" class="map-button">Saved Maps</button>
+    <a id="tiktok-btn" href="https://www.tiktok.com/@unknownisaboy" target="_blank">Follow me on TikTok :)</a>
+  </div>
+  
+  <div id="saved-maps-container">
+    <h2>Your Saved Maps</h2>
+    <div id="saved-maps-list"></div>
+    <div id="saved-maps-controls">
+      <button class="control-btn" onclick="showScreen(mapSelection)">Back to Maps</button>
+    </div>
+  </div>
+
+  <div id="map-editor-container">
+    <h2>Create Your Map</h2>
+    <div id="editor-board"></div>
+    <div id="editor-controls">
+      <label for="color-picker-input">Block Color:</label>
+      <input type="color" id="color-picker-input" value="#8B4513">
+      <button class="editor-tool-button active" id="editor-build-btn">Build</button>
+      <button class="editor-tool-button" id="editor-erase-btn">Erase</button>
+      <button class="control-btn" id="play-map-btn">Play Map</button>
+      <button class="control-btn" id="save-map-btn">Save Map</button>
+      <button class="control-btn" id="editor-back-btn">Back to Maps</button>
+    </div>
+    <div id="editor-info">Click and drag to build or erase blocks.</div>
+  </div>
+
+  <div id="game-container">
+    <div id="game-board"></div>
+    <div id="controls">
+      <button id="back-btn" class="control-btn">Back to Maps</button>
+      <button id="tutorial-btn" class="control-btn">Tutorial</button>
+      <button id="refresh-btn" class="control-btn">Refresh Map</button>
+    </div>
+    <div id="tools">
+      <button id="bomb-btn" class="tool-button active">Bomb</button>
+      <button id="nuke-btn" class="tool-button">Nuke</button>
+      <button id="fireball-btn" class="tool-button">Fireball</button>
+      <button id="tornado-btn" class="tool-button">Tornado</button>
+    </div>
+  </div>
+
+  <div id="tutorial-overlay">
+    <div id="tutorial-box">
+      <h2>How to Play</h2>
+      <p>Choose a map or create your own, then use your tools to destroy the blocks!</p>
+      <ul>
+        <li><strong>Bomb:</strong> Click on a block to create a small explosion that destroys nearby blocks.</li>
+        <li><strong>Nuke:</strong> Clicking this button will instantly destroy all blocks on the map.</li>
+        <li><strong>Fireball:</strong> Click on a block to launch a fireball that destroys a horizontal line of blocks.</li>
+        <li><strong>Tornado:</strong> Click anywhere on the map to create a tornado that randomly destroys a number of blocks.</li>
+      </ul>
+      <button id="close-tutorial-btn">Close</button>
+    </div>
+  </div>
+
+<script>
+  const mapSelection = document.getElementById('map-selection');
+  const mapEditorContainer = document.getElementById('map-editor-container');
+  const savedMapsContainer = document.getElementById('saved-maps-container');
+  const gameContainer = document.getElementById('game-container');
+  const createMapBtn = document.getElementById('create-map-btn');
+  const savedMapsBtn = document.getElementById('saved-maps-btn');
+  const savedMapsList = document.getElementById('saved-maps-list');
+  const editorBoard = document.getElementById('editor-board');
+  const editorBuildBtn = document.getElementById('editor-build-btn');
+  const editorEraseBtn = document.getElementById('editor-erase-btn');
+  const colorPickerInput = document.getElementById('color-picker-input');
+  const playMapBtn = document.getElementById('play-map-btn');
+  const saveMapBtn = document.getElementById('save-map-btn');
+  const editorBackBtn = document.getElementById('editor-back-btn');
+  const gameBoard = document.getElementById('game-board');
+  const backBtn = document.getElementById('back-btn');
+  const tutorialBtn = document.getElementById('tutorial-btn');
+  const refreshBtn = document.getElementById('refresh-btn');
+  const tutorialOverlay = document.getElementById('tutorial-overlay');
+  const closeTutorialBtn = document.getElementById('close-tutorial-btn');
+  const bombBtn = document.getElementById('bomb-btn');
+  const nukeBtn = document.getElementById('nuke-btn');
+  const fireballBtn = document.getElementById('fireball-btn');
+  const tornadoBtn = document.getElementById('tornado-btn');
+
+  const gridSize = 16;
+  const maps = {
+    house: [
+      "################",
+      "#              #",
+      "#              #",
+      "#  ##########  #",
+      "#  #        #  #",
+      "#  #        #  #",
+      "#  #        #  #",
+      "#  #  ####  #  #",
+      "#  #  #  #  #  #",
+      "#  #  #  #  #  #",
+      "#  #  #  #  #  #",
+      "#  #  #  #  #  #",
+      "#  #        #  #",
+      "#  ##########  #",
+      "#              #",
+      "################",
+    ],
+    park: [
+      "................",
+      ".BBBBBB.........",
+      ".B#B#B..........",
+      ".BBBBBB.........",
+      "................",
+      "................",
+      "...####.........",
+      "....####........",
+      ".....####.......",
+      "......####......",
+      ".......####.....",
+      "........####....",
+      ".........####...",
+      "..........####..",
+      "...........####.",
+      "................",
+    ],
+    tower: [
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      ".......##.......",
+      "################",
+    ]
+  };
+
+  let currentMapName = null;
+  let activeTool = 'bomb';
+  let editorTool = 'build';
+  let customMapData = [];
+
+  function showScreen(screen) {
+    mapSelection.classList.remove('visible');
+    mapEditorContainer.classList.remove('visible');
+    savedMapsContainer.classList.remove('visible');
+    gameContainer.classList.remove('visible');
+    screen.classList.add('visible');
+  }
+
+  function loadMap(mapName) {
+    showScreen(gameContainer);
+    currentMapName = mapName;
+    let mapData = maps[mapName];
+    if (mapName.startsWith('custom_')) {
+      const savedMap = JSON.parse(localStorage.getItem(mapName));
+      if (savedMap) {
+        mapData = savedMap;
+      }
+    }
+    createGameBoard(mapData);
+  }
+
+  function goBackToMaps() {
+    showScreen(mapSelection);
+  }
+
+  function createGameBoard(mapData) {
+    gameBoard.innerHTML = '';
+    gameBoard.style.gridTemplateColumns = `repeat(${gridSize}, 1fr)`;
+    gameBoard.style.gridTemplateRows = `repeat(${gridSize}, 1fr)`;
+    for (let i = 0; i < gridSize; i++) {
+      for (let j = 0; j < gridSize; j++) {
+        const block = document.createElement('div');
+        block.classList.add('block');
+        block.dataset.row = i;
+        block.dataset.col = j;
+        
+        let color = 'transparent';
+        if (mapData[i] && mapData[i][j] === '#') {
+          color = '#8B4513';
+        } else if (mapData[i] && mapData[i][j] === 'B') {
+          color = 'green';
+        } else if (mapData[i] && mapData[i][j].startsWith('#')) {
+          color = mapData[i][j];
+        }
+
+        block.style.backgroundColor = color;
+        block.addEventListener('click', handleBlockClick);
+        gameBoard.appendChild(block);
+      }
+    }
+  }
+
+  function createEditorBoard() {
+    editorBoard.innerHTML = '';
+    editorBoard.style.gridTemplateColumns = `repeat(${gridSize}, 1fr)`;
+    editorBoard.style.gridTemplateRows = `repeat(${gridSize}, 1fr)`;
+    customMapData = Array(gridSize).fill().map(() => Array(gridSize).fill('.'));
+
+    let isDrawing = false;
+
+    editorBoard.addEventListener('mousedown', () => {
+      isDrawing = true;
+    });
+
+    editorBoard.addEventListener('mouseup', () => {
+      isDrawing = false;
+    });
+
+    for (let i = 0; i < gridSize * gridSize; i++) {
+      const block = document.createElement('div');
+      block.classList.add('block');
+      block.dataset.index = i;
+      block.style.backgroundColor = 'transparent';
+
+      block.addEventListener('mouseover', () => {
+        if (isDrawing) {
+          handleEditorClick(block);
+        }
+      });
+      block.addEventListener('mousedown', () => {
+        handleEditorClick(block);
+      });
+
+      editorBoard.appendChild(block);
+    }
+  }
+
+  function handleEditorClick(block) {
+    const index = parseInt(block.dataset.index);
+    const row = Math.floor(index / gridSize);
+    const col = index % gridSize;
+
+    if (editorTool === 'build') {
+      const color = colorPickerInput.value;
+      block.style.backgroundColor = color;
+      customMapData[row][col] = color;
+    } else if (editorTool === 'erase') {
+      block.style.backgroundColor = 'transparent';
+      customMapData[row][col] = '.';
+    }
+  }
+
+  function handleBlockClick(event) {
+    const clickedBlock = event.target;
+    const row = parseInt(clickedBlock.dataset.row);
+    const col = parseInt(clickedBlock.dataset.col);
+
+    if (activeTool === 'bomb') {
+      destroyBlocks(row, col);
+    } else if (activeTool === 'fireball') {
+      destroyRow(row);
+    } else if (activeTool === 'tornado') {
+      destroyRandomBlocks(30);
+    }
+  }
+
+  function applyDestroyAnimation(block) {
+    const rect = block.getBoundingClientRect();
+    const fallingBlock = document.createElement('div');
+    fallingBlock.style.backgroundColor = block.style.backgroundColor;
+    fallingBlock.style.left = `${rect.left}px`;
+    fallingBlock.style.top = `${rect.top}px`;
+    fallingBlock.classList.add('destroying');
+    document.body.appendChild(fallingBlock);
+
+    // Trigger the animation
+    setTimeout(() => {
+        fallingBlock.style.transform = `translateY(${window.innerHeight - rect.top}px) rotate(135deg)`;
+        fallingBlock.style.opacity = '0';
+    }, 10);
+
+    // Remove the block from the game board
+    block.style.backgroundColor = 'transparent';
+
+    // Remove the animated block after it has fallen
+    setTimeout(() => {
+        fallingBlock.remove();
+    }, 1000);
+  }
+
+  function destroyBlocks(centerRow, centerCol) {
+    const explosionRadius = 2;
+    const allBlocks = document.querySelectorAll('#game-board .block');
+    allBlocks.forEach(block => {
+      const row = parseInt(block.dataset.row);
+      const col = parseInt(block.dataset.col);
+      const distance = Math.sqrt(Math.pow(row - centerRow, 2) + Math.pow(col - centerCol, 2));
+      if (distance <= explosionRadius && block.style.backgroundColor !== 'transparent') {
+        applyDestroyAnimation(block);
+      }
+    });
+  }
+  
+  function destroyRow(rowToDestroy) {
+    const allBlocks = document.querySelectorAll('#game-board .block');
+    allBlocks.forEach(block => {
+      const row = parseInt(block.dataset.row);
+      if (row === rowToDestroy && block.style.backgroundColor !== 'transparent') {
+        applyDestroyAnimation(block);
+      }
+    });
+  }
+
+  function nukeAllBlocks() {
+    const allBlocks = document.querySelectorAll('#game-board .block');
+    allBlocks.forEach(block => {
+      if (block.style.backgroundColor !== 'transparent') {
+        applyDestroyAnimation(block);
+      }
+    });
+  }
+
+  function destroyRandomBlocks(count) {
+    const allBlocks = document.querySelectorAll('#game-board .block');
+    const blocksToDestroy = new Set();
+    const solidBlocks = Array.from(allBlocks).filter(block => block.style.backgroundColor !== 'transparent');
+    while (blocksToDestroy.size < count && solidBlocks.length > 0) {
+      const randomIndex = Math.floor(Math.random() * solidBlocks.length);
+      const block = solidBlocks.splice(randomIndex, 1)[0];
+      blocksToDestroy.add(block);
+    }
+    blocksToDestroy.forEach(block => {
+      applyDestroyAnimation(block);
+    });
+  }
+
+  function displaySavedMaps() {
+    showScreen(savedMapsContainer);
+    savedMapsList.innerHTML = '';
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (key.startsWith('custom_')) {
+        const mapName = key.replace('custom_', '');
+        const button = document.createElement('button');
+        button.classList.add('map-button');
+        button.textContent = mapName;
+        button.onclick = () => loadMap(key);
+        savedMapsList.appendChild(button);
+      }
+    }
+  }
+
+  bombBtn.addEventListener('click', () => {
+    activeTool = 'bomb';
+    bombBtn.classList.add('active');
+    nukeBtn.classList.remove('active');
+    fireballBtn.classList.remove('active');
+    tornadoBtn.classList.remove('active');
+  });
+
+  nukeBtn.addEventListener('click', () => {
+    activeTool = 'nuke';
+    nukeBtn.classList.add('active');
+    bombBtn.classList.remove('active');
+    fireballBtn.classList.remove('active');
+    tornadoBtn.classList.remove('active');
+    nukeAllBlocks();
+  });
+
+  fireballBtn.addEventListener('click', () => {
+    activeTool = 'fireball';
+    fireballBtn.classList.add('active');
+    bombBtn.classList.remove('active');
+    nukeBtn.classList.remove('active');
+    tornadoBtn.classList.remove('active');
+  });
+
+  tornadoBtn.addEventListener('click', () => {
+    activeTool = 'tornado';
+    tornadoBtn.classList.add('active');
+    bombBtn.classList.remove('active');
+    nukeBtn.classList.remove('active');
+    fireballBtn.classList.remove('active');
+  });
+  
+  createMapBtn.addEventListener('click', () => {
+    showScreen(mapEditorContainer);
+    createEditorBoard();
+    editorBuildBtn.classList.add('active');
+    editorEraseBtn.classList.remove('active');
+  });
+
+  savedMapsBtn.addEventListener('click', displaySavedMaps);
+
+  editorBuildBtn.addEventListener('click', () => {
+    editorTool = 'build';
+    editorBuildBtn.classList.add('active');
+    editorEraseBtn.classList.remove('active');
+  });
+
+  editorEraseBtn.addEventListener('click', () => {
+    editorTool = 'erase';
+    editorEraseBtn.classList.add('active');
+    editorBuildBtn.classList.remove('active');
+  });
+
+  playMapBtn.addEventListener('click', () => {
+    const formattedMap = customMapData.map(row => row.join(''));
+    maps['custom_temp'] = formattedMap;
+    loadMap('custom_temp');
+  });
+  
+  saveMapBtn.addEventListener('click', () => {
+    const mapName = prompt("Enter a name for your map:");
+    if (mapName) {
+      const mapKey = `custom_${mapName}`;
+      const formattedMap = customMapData.map(row => row.join(''));
+      localStorage.setItem(mapKey, JSON.stringify(formattedMap));
+      alert(`Map "${mapName}" saved!`);
+      goBackToMaps();
+    }
+  });
+
+  editorBackBtn.addEventListener('click', goBackToMaps);
+  backBtn.addEventListener('click', goBackToMaps);
+  
+  tutorialBtn.addEventListener('click', () => {
+    tutorialOverlay.style.display = 'flex';
+  });
+
+  closeTutorialBtn.addEventListener('click', () => {
+    tutorialOverlay.style.display = 'none';
+  });
+
+  refreshBtn.addEventListener('click', () => {
+    if (currentMapName) {
+      if (currentMapName.startsWith('custom_')) {
+        const savedMap = JSON.parse(localStorage.getItem(currentMapName));
+        createGameBoard(savedMap);
+      } else {
+        createGameBoard(maps[currentMapName]);
+      }
+    }
+  });
+  
+  showScreen(mapSelection);
+</script>
+
+</body>
+</html>
